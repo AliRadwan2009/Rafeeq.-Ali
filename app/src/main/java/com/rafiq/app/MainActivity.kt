@@ -34,6 +34,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.rafiq.app.ai.AiSettings
+import com.rafiq.app.ai.AiSettingsCard
+import com.rafiq.app.ai.ChatSender
 import com.rafiq.app.data.*
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -150,9 +153,11 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.padding(17.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) { Icon(Icons.Rounded.Info, null, tint = Mint); Spacer(Modifier.width(8.dp)); Text("شفافية الحالة", fontWeight = FontWeight.Bold) }
                     StatusLine("التخزين المحلي", "يعمل", true)
-                    StatusLine("محرك الذكاء الاصطناعي", "غير متصل", false)
+                    val context = LocalContext.current
+                    val hasKey = remember { AiSettings(context).hasKey() }
+                    StatusLine("الذكاء الاصطناعي", if (hasKey) "مفتاح Gemini محفوظ" else "غير متصل", hasKey)
                     StatusLine("التحكم في الهاتف", "غير مفعّل", false)
-                    Text("لن ينفّذ رفيق إجراءً على جهازك أو يرسل بياناتك لخدمة خارجية دون إعداد وموافقة واضحين.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+                    Text("لن ينفّذ رفيق إجراءً على جهازك أو يرسل بياناتك لخدمة خارجية دون إعداد وموافقة واضحين. ربط المفتاح معناه إن رسائل المحادثة بتروح لـ Google.", color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
                 }
             }
         }
@@ -182,6 +187,9 @@ class MainActivity : ComponentActivity() {
     var voiceStatus by remember { mutableStateOf("الإملاء الصوتي: اضغط الميكروفون واسمح باستخدامه") }
     val context = LocalContext.current
     val messages by dao.messages().collectAsState(initial = emptyList())
+    val aiSettings = remember(context) { AiSettings(context) }
+    val connected = aiSettings.hasKey()
+    val modelName = aiSettings.model
     val scope = rememberCoroutineScope()
     val speechRecognizer = remember(context) {
         if (SpeechRecognizer.isRecognitionAvailable(context)) SpeechRecognizer.createSpeechRecognizer(context) else null
@@ -194,6 +202,7 @@ class MainActivity : ComponentActivity() {
     var confirmClear by remember { mutableStateOf(false) }
     if (confirmClear) ConfirmDelete("مسح المحادثة كلها؟", onDismiss = { confirmClear = false }) {
         confirmClear = false
+        ChatSender.cancel()
         scope.launch { dao.clearMessages(); dao.addLog(LogEntry(action = "chat_clear", detail = "مسح سجل المحادثة")) }
     }
     PageHeader("مساحة الحوار", "المساعد", trailing = {
@@ -205,7 +214,7 @@ class MainActivity : ComponentActivity() {
         if (messages.isEmpty()) {
             item {
                 Surface(color = Panel, shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth(.92f)) {
-                    Text("أهلًا بيك. أنا رفيق. أقدر حاليًا حفظ رسائلك محليًا، لكن محرك الذكاء الاصطناعي لم يتم ربطه بعد.", Modifier.padding(15.dp), color = Color.White, lineHeight = 22.sp)
+                    Text("أهلًا بيك. أنا رفيق. اكتب رسالتك.", Modifier.padding(15.dp), color = Color.White, lineHeight = 22.sp)
                 }
             }
         }
@@ -218,7 +227,12 @@ class MainActivity : ComponentActivity() {
             }
         }
         item {
-            Text("تنبيه: لا يوجد نموذج ذكاء اصطناعي مربوط حاليًا. رسائلك محفوظة على الجهاز فقط.", color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
+            Text(when {
+                ChatSender.sending -> "رفيق بيكتب..."
+                ChatSender.error != null -> ChatSender.error.orEmpty()
+                connected -> "Gemini · $modelName — الرسائل بتتبعت لـ Google. ردود الذكاء الاصطناعي ممكن تغلط."
+                else -> "مفيش مزود ذكاء اصطناعي. رسائلك محفوظة على الجهاز فقط. اربطه من الإعدادات."
+            }, color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
         }
     }
     Surface(color = Panel, modifier = Modifier.fillMaxWidth()) {
@@ -234,12 +248,8 @@ class MainActivity : ComponentActivity() {
                 }) { Icon(Icons.Rounded.Mic, "إملاء صوتي", tint = Mint) }
                 IconButton(onClick = {
                     val value = prompt.trim()
-                    if (value.isNotEmpty()) {
-                        scope.launch {
-                            dao.addMessage(ChatMessage(body = value, fromUser = true))
-                            dao.addMessage(ChatMessage(body = "تم حفظ رسالتك على الجهاز. لم يتم ربط نموذج ذكاء اصطناعي بعد، لذلك لم يتم توليد إجابة.", fromUser = false))
-                            dao.addLog(LogEntry(action = "chat_request", detail = "حفظ رسالة محليًا"))
-                        }
+                    if (value.isNotEmpty() && !ChatSender.sending) {
+                        ChatSender.send(context, dao, value)
                         prompt = ""
                     }
                 }, modifier = Modifier.size(50.dp).clip(CircleShape).background(Mint)) { Icon(Icons.Rounded.Send, "إرسال", tint = Ink) }
@@ -423,9 +433,9 @@ private fun startRafiqSpeechRecognition(
             }
         }
         item { SettingCard(Icons.Rounded.Storage, "البيانات", "الملاحظات والمحادثات وسجل النشاط محفوظة محليًا باستخدام Room.") }
-        item { SettingCard(Icons.Rounded.CloudOff, "الخدمات السحابية", "لا يوجد اتصال سحابي أو مفاتيح API مضمنة.") }
+        item { AiSettingsCard() }
         item { SettingCard(Icons.Rounded.Tune, "التحكم في الجهاز", "ميزات التحكم والأتمتة تحتاج تصميم صلاحيات واختبارات منفصلة قبل تفعيلها.") }
-        item { SettingCard(Icons.Rounded.Info, "عن رفيق", "الإصدار 0.4.2 — التخزين والبحث والتصدير والاستيراد محلية. محرك الذكاء الاصطناعي غير مربوط بعد.") }
+        item { SettingCard(Icons.Rounded.Info, "عن رفيق", "الإصدار 0.5.0 — التخزين والبحث والتصدير والاستيراد محلية. المحادثة تقدر تتصل بـ Gemini بمفتاحك.") }
     }
 }
 

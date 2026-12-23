@@ -8,6 +8,7 @@ This roadmap is a plan, not a statement that these capabilities are already impl
 - [x] Locally persisted chat transcript
 - [x] Explicit disclosure that no AI provider is connected
 - [ ] Verified Android build and APK artifact
+- [ ] Gemini chat with user-supplied key (implemented in 0.5.0, not yet device tested)
 
 ## Next engineering gates
 1. Build and run automated tests on CI; fix all compilation and migration issues.
