@@ -1,0 +1,48 @@
+name: Build Rafiq v0.8.0 from ZIP
+on:
+  push:
+    branches: [AliRadwan2009-patch-1]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-v080:
+    name: Extract and Build v0.8.0 APK
+    runs-on: ubuntu-latest
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Extract v0.8.0 archive over workspace
+        run: |
+          mkdir -p /tmp/r080
+          unzip -oq rafiq-android-v0.8.0.zip -d /tmp/r080
+          cp -r /tmp/r080/rafiq-android/* .
+          rm -f rafiq-android-v0.8.0.zip
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Ensure Android SDK 36
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+      - name: Run unit tests
+        run: gradle testDebugUnitTest --stacktrace
+      - name: Build debug APK
+        run: gradle assembleDebug --stacktrace
+      - name: Upload v0.8.0 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: rafiq-v0.8.0-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
