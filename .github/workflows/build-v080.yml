@@ -20,6 +20,9 @@ jobs:
           unzip -oq rafiq-android-v0.8.0.zip -d /tmp/r080
           cp -r /tmp/r080/rafiq-android/* .
           rm -f rafiq-android-v0.8.0.zip
+      - name: Show SecretRedactor.kt
+        run: |
+          nl -ba app/src/main/java/com/rafiq/app/security/SecretRedactor.kt | sed -n '1,40p'
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
