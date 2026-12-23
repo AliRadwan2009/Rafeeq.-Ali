@@ -18,6 +18,7 @@ jobs:
         run: |
           mkdir -p /tmp/r080
           unzip -oq rafiq-android-v0.8.0.zip -d /tmp/r080
+          rm -rf app gradle build.gradle.kts settings.gradle.kts gradle.properties gradlew gradlew.bat
           cp -r /tmp/r080/rafiq-android/* .
           rm -f rafiq-android-v0.8.0.zip
       - name: Fix SecretRedactor.kt
