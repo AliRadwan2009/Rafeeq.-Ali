@@ -20,9 +20,38 @@ jobs:
           unzip -oq rafiq-android-v0.8.0.zip -d /tmp/r080
           cp -r /tmp/r080/rafiq-android/* .
           rm -f rafiq-android-v0.8.0.zip
-      - name: Show SecretRedactor.kt
+      - name: Fix SecretRedactor.kt
         run: |
-          nl -ba app/src/main/java/com/rafiq/app/security/SecretRedactor.kt | sed -n '1,40p'
+          python3 -c '
+          content = """package com.rafiq.app.security
+
+          /**
+           * Prevents API keys, bearer tokens, or passwords from ever appearing in activity logs or errors.
+           */
+          object SecretRedactor {
+              private val keyPatterns = listOf(
+                  Regex(\x22\x22\x22AIza[0-9A-Za-z\\-_]{20,}\x22\x22\x22),
+                  Regex(\x22\x22\x22sk-[0-9A-Za-z\\-_]{20,}\x22\x22\x22),
+                  Regex(\x22\x22\x22Bearer\\s+[0-9A-Za-z\\-._~+/]+=*\x22\x22\x22, RegexOption.IGNORE_CASE),
+                  Regex(\x22\x22\x22x-goog-api-key[\\"\x27]?\\s*[:=]\\s*[\\"\x27]?[^\\s,\\"\x27]+\x22\x22\x22, RegexOption.IGNORE_CASE)
+              )
+
+              fun redact(text: String, knownSecrets: Collection<String> = emptyList()): String {
+                  var out = text
+                  knownSecrets.filter { it.length >= 6 }.forEach { secret ->
+                      out = out.replace(secret, "[REDACTED]")
+                  }
+                  keyPatterns.forEach { regex ->
+                      out = out.replace(regex, "[REDACTED]")
+                  }
+                  return out
+              }
+          }
+          """
+          import textwrap
+          with open("app/src/main/java/com/rafiq/app/security/SecretRedactor.kt", "w", encoding="utf-8") as f:
+              f.write(textwrap.dedent(content))
+          '
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
